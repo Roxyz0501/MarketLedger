@@ -22,8 +22,9 @@ internal sealed class Sqlite : IDisposable
         try
         {
             long seconds=Native.sqlite3_value_int64(Marshal.ReadIntPtr(arguments));
-            string day=DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime().ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
-            Native.sqlite3_result_text(context,day,-1,new nint(-1));
+            // Keep local calendar boundaries (including DST), but only format returned groups.
+            var local=DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime();
+            Native.sqlite3_result_int64(context,local.Year*10000+local.Month*100+local.Day);
         }
         catch { Native.sqlite3_result_error(context,"Invalid ledger timestamp",-1); }
     }
@@ -62,7 +63,7 @@ internal sealed class Sqlite : IDisposable
         private const string Dll = "winsqlite3.dll";
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern int sqlite3_create_function_v2(nint db,[MarshalAs(UnmanagedType.LPUTF8Str)] string name,int count,int encoding,nint user,Scalar callback,nint step,nint final,nint destroy);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern long sqlite3_value_int64(nint value);
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void sqlite3_result_text(nint context,[MarshalAs(UnmanagedType.LPUTF8Str)] string value,int length,nint destructor);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void sqlite3_result_int64(nint context,long value);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void sqlite3_result_error(nint context,[MarshalAs(UnmanagedType.LPUTF8Str)] string value,int length);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPUTF8Str)] string name, out nint db, int flags, nint vfs);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern int sqlite3_close_v2(nint db);

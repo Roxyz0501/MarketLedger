@@ -1,3 +1,42 @@
+# Gil Ledger 1.2.0.3 performance checks — 2026-12-12 JST
+
+Measured against the 1.2.0.2 implementation on the same Windows host, .NET 10 Release, winsqlite3, local calendar. Tests used isolated synthetic data. There was no live game session. Wall times can vary with other processes.
+
+## Query measurements
+
+Tests/QueryBench.cs creates 60,000 synthetic purchases at 864-second intervals across 600 days and seven characters. The recent range has 3,000 rows. Run the Tests project with --perf and a fresh directory. Each case uses two warmups and nine measured repetitions. Times are medians. Refresh clears the plugin cache before a cold query. Setup for other operations primes the preceding view outside the measurement. Counts cover Query SELECTs and rows returned to managed code, excluding fixture generation, internal SQLite scans, and the archive worker.
+
+| Operation | ms before → after | SELECTs | rows returned |
+| --- | ---: | ---: | ---: |
+| 30 days, cold | 2.4365 → 1.4063 | 4 → 3 | 138 → 137 |
+| 600 days, cold | 69.3487 → 53.2794 | 4 → 4 | 474 → 475 |
+| Same view | 0.0032 → 0.0015 | 0 → 0 | 0 → 0 |
+| Next page | 0.2592 → 0.3200 | 1 → 1 | 100 → 100 |
+| Sort recent | 2.2641 → 0.6596 | 4 → 1 | 138 → 100 |
+| Recent daily to monthly | 1.7408 → 0.0156 | 4 → 0 | 110 → 0 |
+| All daily to monthly | 58.1045 → 25.9724 | 4 → 1 | 129 → 21 |
+| Cold recent, 20 concurrent requests combined | — | 4 → 3 | 138 → 137 |
+| Recent after insert | — | 4 → 3 | 138 → 137 |
+
+All seven timed views gave matching serialized result digests after removing the revision counter. Query targets are zero writes and zero repeat reads, one page SELECT for uncached page/sort, no more than three SELECTs for a complete recent view, and a fourth for totals when the 367th group proves truncation. The extra row avoids losing older transactions from totals. No page latency improvement is claimed. The read cache holds up to eight views until eviction, a committed insert, explicit refresh or disposal. Other game processes require explicit refresh. One accepted purchase and an identical retry caused exactly one purchase write in each run. External network traffic is zero by design. Physical disk IO was not measured.
+
+## Native drawing
+
+Run the UI test project with a fresh output directory and --perf. Native ImGui and Noto fonts with mocked game services, 1200 by 500 window, 60 warmup frames then nine batches of 100 frames. Median batch time per frame and mean managed bytes on the drawing thread exclude screenshot encoding and GPU presentation.
+
+| View | ms/frame before → after | managed B/frame before → after |
+| --- | ---: | ---: |
+| 100 history rows | 0.4875 → 0.1388 | 35,816 → 7,512 |
+| 366 graph periods and table | 0.2601 → 0.0407 | 45,952 → 1,248 |
+
+No query reads or purchase writes during redraw. Rendered vertex counts matched, chart bitmap was byte-identical, and pixel changes in the history bitmap were confined to the time column generated at test time. Multi-line history uses the original variable-height rendering path. Plot data is limited to one current series and invalidated on group, metric or cumulative changes.
+
+## Regression results
+
+4,267 checks passed across 880 core, 57 persistence, 6 CSV/recovery, 3,319 native UI and 5 lifecycle checks. Coverage includes exact 366-day totals, truncated charts, mixed unknown tax, duplicate confirmation, filtering, 64-bit sums, late data, archive restart, localized UI, plot switching and multiline rows. Release rebuild had zero warnings or errors. The UI test project's host DLL wildcard still emits MSB3246. Live purchase notifications, NPC hooks and actual in-game frame times remain unverified.
+
+SHA-256 matched the pre-change snapshot for every file under the shared templates directory, all three local Standard helpers, the shared tab calls and settings/language methods in Plugin.Ui.cs, Plugin.Persistence.cs and Plugin.cs. The purchase confirmation, deduplication, schema, durability and archive paths are unchanged.
+
 # 1.2.0.2 — 2026-11-23
 
 Canonical StandardPluginInfo.cs and StandardPluginTabs.cs copied byte-for-byte. Dependencies are empty: Gil Ledger uses host APIs and Windows SQLite, not another plugin. Allagan Local consumes this plugin data and is not a dependency. The trailing helper receives null for drawInfo when definition count is zero; the Information tab is fully hidden. Existing tabs and saved settings are preserved. Release build: zero warnings/errors. Native UI harness checks zero dependency definitions and zero installed-plugin enumeration. Live game verification remains outstanding. The test project emits MSB3246 for a host native DLL wildcard reference.

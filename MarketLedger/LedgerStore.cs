@@ -137,29 +137,92 @@ public sealed class LedgerStore : IDisposable
         {
             var key = (filter,page,monthly);
             if (cache.TryGetValue(key,out var saved)) return saved;
-            var (where,args) = Where(filter);
-            var rows = new List<Purchase>(); var buckets = new List<Bucket>(); var characters = new List<Character>();
-            Totals totals;
-            // A page change reuses summary/graph/character data from any cached page of this filter.
-            var related = cache.FirstOrDefault(x => x.Key.Item1 == filter && x.Key.Item3 == monthly).Value;
-            if (related != null) { totals = related.Totals; buckets.AddRange(related.Buckets); characters.AddRange(related.Characters); }
-            else
+            // Sorting only changes the page. Grouping only changes the graph.
+            // All references originate from the same cache generation (cleared on insert/refresh).
+            IReadOnlyList<Character>? characters=null;
+            IReadOnlyList<Purchase>? rows=null;
+            IReadOnlyList<Bucket>? buckets=null, daily=null;
+            Totals? totals=null;
+            foreach(var (cached,view) in cache)
             {
-                using (var s = db.Prepare("SELECT COUNT(*),COALESCE(SUM(quantity),0),COALESCE(SUM(subtotal),0),COALESCE(SUM(tax),0),COALESCE(SUM(CASE WHEN tax_known=0 THEN total ELSE 0 END),0) FROM purchases"+where,args))
-                { ReadStatements++; s.Step(); totals = new(s.Int(0),s.Int(1),s.Int(2),s.Int(3),s.Int(4)); RowsReturned++; }
-                string bucket = monthly ? "substr(ledger_day(time),1,7)" : "ledger_day(time)";
-                using (var s = db.Prepare($"SELECT {bucket} AS bucket,SUM(subtotal),SUM(tax),SUM(CASE WHEN tax_known=0 THEN total ELSE 0 END) FROM purchases{where} GROUP BY bucket ORDER BY bucket DESC LIMIT 366",args))
-                { ReadStatements++; while(s.Step()) { buckets.Add(new(s.Text(0),s.Int(1),s.Int(2),s.Int(3))); RowsReturned++; } }
-                buckets.Reverse();
-                using (var s = db.Prepare("SELECT cid,name,home FROM characters ORDER BY name LIMIT 1000"))
-                { ReadStatements++; while(s.Step()) { characters.Add(new(s.Text(0),s.Text(1),s.Text(2),"")); RowsReturned++; } }
+                characters ??= view.Characters;
+                var (other,number,byMonth)=cached;
+                if(other.Sort==filter.Sort ? other!=filter : (other with {Sort=filter.Sort})!=filter) continue;
+                totals=view.Totals;
+                if(number==page && other.Sort==filter.Sort) rows=view.Rows;
+                if(byMonth==monthly) buckets=view.Buckets;
+                else if(monthly && view.Buckets.Count<BucketLimit) daily=view.Buckets;
             }
-            using (var s = db.Prepare($"SELECT {Columns} FROM purchases{where} ORDER BY {Order(filter)} LIMIT ? OFFSET ?",[..args,PageSize,checked((long)page*PageSize)]))
-            { ReadStatements++; while(s.Step()) { rows.Add(Read(s)); RowsReturned++; } }
-            var result = new QueryResult(rows,totals,buckets,characters,Revision,page);
+            // A capped daily chart may omit part of its first month or entire older months.
+            if(buckets==null && daily!=null)
+                buckets=daily.GroupBy(b=>b.Date[..7]).Select(g=>new Bucket(g.Key,
+                    g.Sum(b=>b.Subtotal),g.Sum(b=>b.Tax),g.Sum(b=>b.UnknownTaxTotal))).ToArray();
+
+            if(buckets==null || rows==null)
+            {
+                var (where,args)=Where(filter);
+                if(buckets==null) (buckets,totals)=Summarize(where,args,monthly,totals);
+                if(rows==null)
+                {
+                    var items=new List<Purchase>();
+                    using var s=db.Prepare($"SELECT {Columns} FROM purchases{where} ORDER BY {Order(filter)} LIMIT ? OFFSET ?",[..args,PageSize,checked((long)page*PageSize)]);
+                    ReadStatements++;
+                    while(s.Step()) { items.Add(Read(s)); RowsReturned++; }
+                    rows=items;
+                }
+            }
+            if(characters==null)
+            {
+                var names=new List<Character>();
+                using var s=db.Prepare("SELECT cid,name,home FROM characters ORDER BY name LIMIT 1000");
+                ReadStatements++;
+                while(s.Step()) { names.Add(new(s.Text(0),s.Text(1),s.Text(2),"")); RowsReturned++; }
+                characters=names;
+            }
+            var result = new QueryResult(rows,totals!,buckets,characters,Revision,page);
             if (cache.Count >= 8) cache.Remove(cache.Keys.First());
             cache[key] = result; return result;
         }
+    }
+    private const int BucketLimit=366;
+    private (IReadOnlyList<Bucket>,Totals) Summarize(string where,object[] args,bool monthly,Totals? totals)
+    {
+        string period=monthly ? "ledger_day(time)/100" : "ledger_day(time)";
+        const string amounts="SUM(subtotal),SUM(tax),SUM(CASE WHEN tax_known=0 THEN total ELSE 0 END)";
+        var groups=new List<Bucket>();
+        long count=0,quantity=0,subtotal=0,tax=0,unknown=0;
+        bool truncated=false;
+        // Read one extra group to distinguish a complete 366-period range from a truncated chart.
+        string extra=totals==null ? ",COUNT(*),SUM(quantity)" : "";
+        int limit=totals==null ? BucketLimit+1 : BucketLimit;
+        using(var s=db.Prepare($"SELECT {period} AS bucket,{amounts}{extra} FROM purchases{where} GROUP BY bucket ORDER BY bucket DESC LIMIT {limit}",args))
+        {
+            ReadStatements++;
+            while(s.Step())
+            {
+                RowsReturned++;
+                if(groups.Count==BucketLimit) { truncated=true; break; }
+                string date=s.Int(0).ToString(monthly ? "0000-00" : "0000-00-00",CultureInfo.InvariantCulture);
+                var group=new Bucket(date,s.Int(1),s.Int(2),s.Int(3));
+                groups.Add(group);
+                if(totals==null)
+                {
+                    checked
+                    {
+                        count+=s.Int(4); quantity+=s.Int(5);
+                        subtotal+=group.Subtotal; tax+=group.Tax; unknown+=group.UnknownTaxTotal;
+                    }
+                }
+            }
+        }
+        if(truncated)
+        {
+            using var s=db.Prepare($"SELECT COUNT(*),SUM(quantity),{amounts} FROM purchases"+where,args);
+            ReadStatements++; s.Step(); RowsReturned++;
+            totals=new(s.Int(0),s.Int(1),s.Int(2),s.Int(3),s.Int(4));
+        }
+        groups.Reverse();
+        return (groups,totals ?? new Totals(count,quantity,subtotal,tax,unknown));
     }
     private static Purchase Read(Sqlite.Statement s) => new(s.Text(0),s.Int(1),new(s.Text(2),s.Text(3),s.Text(4),s.Text(5)),
         (uint)s.Int(6),s.Text(7),s.Int(8)!=0,(uint)s.Int(9),(uint)s.Int(10),(uint)s.Int(11),s.Text(12),s.Text(13),s.Text(14),(int)s.Int(15),

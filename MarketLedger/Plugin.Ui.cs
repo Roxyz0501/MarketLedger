@@ -46,7 +46,7 @@ public sealed partial class Plugin
                 var next=queryTask.GetAwaiter().GetResult();
                 if(requestedFilter==filter && requestedPage==page && requestedMonthly==monthly)
                 {
-                    result=next; readError=false;
+                    result=next; requestedRevision=next.Revision; readError=false;
                     UpdateFonts(string.Concat(next.Rows.Select(x=>x.ItemName+x.Character.Name+x.Character.HomeWorld+x.Character.World+x.RetainerName))
                         +string.Concat(next.Characters.Select(x=>x.Name+x.HomeWorld)));
                 }
@@ -203,6 +203,14 @@ public sealed partial class Plugin
         if(exportError) ImGui.TextWrapped(T("ExportError"));
         if(exportPath.Length>0) { ImGui.TextWrapped(T("Exported")+": "+exportPath); if(ImGui.SmallButton(T("Folder")+"###ExportFolder")) Util.OpenLink(Path.GetDirectoryName(exportPath)!); }
     }
+    private IReadOnlyList<Purchase>? measuredPage;
+    private bool uniformRows;
+    private IReadOnlyList<Bucket>? plottedBuckets;
+    private int plottedMetric;
+    private bool plottedCumulative;
+    private long[] plottedValues=[];
+    private long plottedMaximum;
+
     private void DrawHistory()
     {
         if(result is not { } r) return;
@@ -222,21 +230,41 @@ public sealed partial class Plugin
             ImGui.TableSetupScrollFreeze(0,1);
             ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
             for(int i=0;i<headers.Length;i++) { ImGui.TableSetColumnIndex(i); ImGui.TextWrapped(T(headers[i])); }
-            foreach(var p in r.Rows)
+            // The native clipper measures the first row. Preserve variable-height text on
+            // pages containing multi-line data, including imported item and seller names.
+            if(!ReferenceEquals(measuredPage,r.Rows))
             {
-                ImGui.TableNextRow();
-                Cell(DateTimeOffset.FromUnixTimeSeconds(p.Time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
-                Cell(T(p.Source.ToString()));
-                Cell(p.Character.Name+" @ "+p.Character.HomeWorld);
-                Cell(p.ItemId==0?T(p.Source.ToString()):p.ItemName+(p.Hq?" [HQ]":""));
-                if(ImGui.IsItemHovered()) ImGui.SetTooltip($"{p.ItemName}\nID: {p.ItemId}");
-                Cell(p.RetainerName.Length>0?p.RetainerName:T("Unknown"));
-                if(ImGui.IsItemHovered()) ImGui.SetTooltip($"{p.RetainerName}\nID: {p.RetainerId}");
-                Cell(p.Quantity==0?"—":p.Quantity.ToString("N0")); Cell(p.Quantity==0?"—":p.UnitPrice.ToString("N0")); Cell(p.TaxKnown?p.Subtotal.ToString("N0"):"—"); Cell(p.TaxKnown?p.Tax.ToString("N0"):"—"); Cell(p.Total.ToString("N0"));
-                Cell(p.Character.World);
+                measuredPage=r.Rows;
+                uniformRows=!r.Rows.Any(p=>p.ItemName.Contains('\n') || p.RetainerName.Contains('\n')
+                    || p.Character.Name.Contains('\n') || p.Character.World.Contains('\n') || p.Character.HomeWorld.Contains('\n'));
             }
+            if(uniformRows)
+            {
+                var clipper=ImGui.ImGuiListClipper();
+                try
+                {
+                    clipper.Begin(r.Rows.Count);
+                    while(clipper.Step())
+                        for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;i++) DrawPurchase(r.Rows[i]);
+                }
+                finally { clipper.Destroy(); }
+            }
+            else foreach(var p in r.Rows) DrawPurchase(p);
             ImGui.EndTable();
         }
+    }
+    private void DrawPurchase(Purchase p)
+    {
+        ImGui.TableNextRow();
+        Cell(DateTimeOffset.FromUnixTimeSeconds(p.Time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
+        Cell(T(p.Source.ToString()));
+        Cell(p.Character.Name+" @ "+p.Character.HomeWorld);
+        Cell(p.ItemId==0?T(p.Source.ToString()):p.ItemName+(p.Hq?" [HQ]":""));
+        if(ImGui.IsItemHovered()) ImGui.SetTooltip($"{p.ItemName}\nID: {p.ItemId}");
+        Cell(p.RetainerName.Length>0?p.RetainerName:T("Unknown"));
+        if(ImGui.IsItemHovered()) ImGui.SetTooltip($"{p.RetainerName}\nID: {p.RetainerId}");
+        Cell(p.Quantity==0?"—":p.Quantity.ToString("N0")); Cell(p.Quantity==0?"—":p.UnitPrice.ToString("N0")); Cell(p.TaxKnown?p.Subtotal.ToString("N0"):"—"); Cell(p.TaxKnown?p.Tax.ToString("N0"):"—"); Cell(p.Total.ToString("N0"));
+        Cell(p.Character.World);
     }
     private static void Cell(string text) { ImGui.TableNextColumn(); ImGui.TextUnformatted(text); if(ImGui.IsItemHovered()) ImGui.SetTooltip(text); }
     private void DrawChart()
@@ -251,14 +279,28 @@ public sealed partial class Plugin
         ImGui.TextWrapped(T("GraphNote"));
         if(result is not { } r || r.Buckets.Count==0) { ImGui.TextWrapped(T("NoData")); return; }
         // At most 366 bars/points; no database work or full-history enumeration during rendering.
-        long running=0;
-        long[] values=r.Buckets.Select(b=> { long v=metric switch {1=>b.Subtotal,2=>b.Tax,_=>b.Total}; running+=v; return cumulative?running:v; }).ToArray();
+        if(!ReferenceEquals(plottedBuckets,r.Buckets) || plottedMetric!=metric || plottedCumulative!=cumulative)
+        {
+            long running=0;
+            plottedMaximum=1;
+            plottedValues=new long[r.Buckets.Count];
+            for(int i=0;i<plottedValues.Length;i++)
+            {
+                var b=r.Buckets[i];
+                long value=metric switch {1=>b.Subtotal,2=>b.Tax,_=>b.Total};
+                running+=value;
+                plottedValues[i]=cumulative?running:value;
+                plottedMaximum=Math.Max(plottedMaximum,plottedValues[i]);
+            }
+            plottedBuckets=r.Buckets; plottedMetric=metric; plottedCumulative=cumulative;
+        }
+        var values=plottedValues;
         var start=ImGui.GetCursorScreenPos();
         var size=new Vector2(Math.Max(200,ImGui.GetContentRegionAvail().X),200);
         ImGui.InvisibleButton("###Graph",size);
         var draw=ImGui.GetWindowDrawList();
         draw.AddRectFilled(start,start+size,ImGui.GetColorU32(new Vector4(.07f,.09f,.12f,1)));
-        long maximum=Math.Max(1,values.Max()); float step=size.X/values.Length;
+        long maximum=plottedMaximum; float step=size.X/values.Length;
         for(int i=0;i<values.Length;i++)
         {
             float h=(float)((double)values[i]/maximum)*(size.Y-20);
@@ -276,7 +318,18 @@ public sealed partial class Plugin
         {
             foreach(string key in new[]{"Time","Subtotal","Tax","Total"}) ImGui.TableSetupColumn(T(key));
             ImGui.TableSetupScrollFreeze(0,1); ImGui.TableHeadersRow();
-            foreach(var b in r.Buckets.Reverse()) { ImGui.TableNextRow(); Cell(b.Date); Cell(b.Subtotal.ToString("N0")); Cell(b.Tax.ToString("N0")); Cell(b.Total.ToString("N0")); }
+            var clipper=ImGui.ImGuiListClipper();
+            try
+            {
+                clipper.Begin(r.Buckets.Count);
+                while(clipper.Step())
+                    for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;i++)
+                    {
+                        var b=r.Buckets[r.Buckets.Count-1-i];
+                        ImGui.TableNextRow(); Cell(b.Date); Cell(b.Subtotal.ToString("N0")); Cell(b.Tax.ToString("N0")); Cell(b.Total.ToString("N0"));
+                    }
+            }
+            finally { clipper.Destroy(); }
             ImGui.EndTable();
         }
     }

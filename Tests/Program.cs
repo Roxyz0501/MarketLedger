@@ -2,6 +2,8 @@ using MarketLedger;
 using System.Diagnostics;
 using System.Text;
 
+if(args.Length>0 && args[0]=="--perf") { QueryBench.Run(Path.GetFullPath(args[1])); return; }
+
 if(args.Length>0 && args[0]=="--persistence") { PersistenceTests.Run(Path.GetFullPath(args[1])); return; }
 if(args.Length>0 && args[0]=="--review") { ReviewTests.Run(Path.GetFullPath(args[1])); return; }
 
@@ -132,6 +134,9 @@ using(var migrated=new LedgerStore(legacy))
     Check(migrated.Query(new(Source:3),0,false).Totals.Total==500,"Transfer filter");
     var all=migrated.Query(new(Source:-2),0,false);
     Check(all.Totals.Total==1200 && all.Buckets.Sum(x=>x.Total)==1200,"All-record graph and totals include gross unknown amount");
+    var mixedMonths=migrated.Query(new(Source:-2),0,true);
+    Check(mixedMonths.Totals==all.Totals && mixedMonths.Buckets.Sum(x=>x.UnknownTaxTotal)==585 &&
+        mixedMonths.Buckets.Sum(x=>x.Total)==1200,"Folded months preserve unknown tax and transfer totals");
     Check(migrated.Query(new(Source:-2,Quality:2),0,false).Totals.Count==2,"NQ filter excludes non-item outflows");
     string expenseCsv=Path.Combine(folder,"outflows.csv"); migrated.Export(new(Source:2),expenseCsv);
     string outflowText=File.ReadAllText(expenseCsv);
@@ -159,6 +164,26 @@ using(var store=new LedgerStore(dbfile))
     var second=store.Query(new(),1,false);
     Check(store.ReadStatements==reads+1,"Page movement performs only one bounded row query");
     Check(!q.Rows.Select(x=>x.Id).Intersect(second.Rows.Select(x=>x.Id)).Any(),"Stable paging has no duplicates");
+    long switchReads=store.ReadStatements;
+    var months=store.Query(new(),0,true);
+    Check(months.Buckets.Sum(x=>x.Total)==q.Totals.Total && months.Buckets.Sum(x=>x.Tax)==15000,
+        "Monthly grouping includes days older than the 366 displayed buckets");
+    Check(store.ReadStatements==switchReads+1 && months.Rows.SequenceEqual(q.Rows),"Long-range grouping only fetches buckets");
+    var shortFilter=new Filter(From:now.AddDays(-29).ToUnixTimeSeconds());
+    var boundary=store.Query(new(From:now.AddDays(-365).ToUnixTimeSeconds()),0,false);
+    Check(boundary.Buckets.Count==366 && boundary.Buckets.Sum(x=>x.Total)==boundary.Totals.Total &&
+        boundary.Totals.Count==932,"Exactly 366 local days retain every group and transaction");
+    var days=store.Query(shortFilter,0,false);
+    switchReads=store.ReadStatements;
+    var folded=store.Query(shortFilter,0,true);
+    Check(store.ReadStatements==switchReads && folded.Rows.SequenceEqual(days.Rows),"Complete daily view changes granularity without SQL");
+    Check(folded.Buckets.SequenceEqual(days.Rows.GroupBy(x=>DateTimeOffset.FromUnixTimeSeconds(x.Time).ToLocalTime().ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture))
+        .OrderBy(g=>g.Key).Select(g=>new Bucket(g.Key,g.Sum(x=>x.Subtotal),g.Sum(x=>(long)x.Tax)))),"Monthly dates and amounts match individual purchases");
+    var oldest=store.Query(shortFilter with {Sort=3},0,true);
+    Check(store.ReadStatements==switchReads+1 && oldest.Rows[0].Time<folded.Rows[0].Time &&
+        oldest.Totals==folded.Totals && oldest.Buckets.SequenceEqual(folded.Buckets),"Sort changes order with one query and preserves aggregates");
+    var empty=store.Query(new(Search:"missing"),0,false);
+    Check(empty.Totals==new Totals(0,0,0,0) && empty.Buckets.Count==0 && empty.Rows.Count==0,"Empty group produces zero totals");
     Check(store.Query(new(CharacterId:a.Id),0,false).Totals.Count==500,"Character filter");
     Check(store.Query(new(Quality:1),0,false).Totals.Count==500,"HQ filter");
     Check(store.Query(new(Quality:2),0,false).Totals.Count==500,"NQ filter");
@@ -175,9 +200,11 @@ using(var store=new LedgerStore(dbfile))
     Check(store.Query(new(From:now.AddSeconds(1).ToUnixTimeSeconds()),0,false).Totals.Count==0,"Date exclusion");
     Check(store.Query(new(),0,true).Buckets.Count<=15,"Monthly grouping");
     Check(store.Query(new(Sort:3),0,false).Rows.First().Time<=q.Rows.First().Time,"Oldest sort");
+    store.Refresh();
     long before=store.ReadStatements;
     Parallel.For(0,20,_=>store.Query(new(Search:"Name"),0,true));
-    Check(store.ReadStatements==before+4,"Concurrent identical queries coalesced by cache/lock");
+    long concurrentReads=store.ReadStatements-before;
+    Check(concurrentReads==3,"Concurrent identical cold queries only read groups, characters and page once");
     var old=store.Query(new(),0,false);
     store.Insert(P(1001) with {Quantity=1,UnitPrice=2_000_000_000,Tax=0});
     var updated=store.Query(new(),0,false);
@@ -196,7 +223,7 @@ using(var store=new LedgerStore(dbfile))
     bool cancelled=false;
     try { store.Export(new(),Path.Combine(folder,"cancel.csv"),cancel); } catch(OperationCanceledException) { cancelled=true; }
     Check(cancelled && !File.Exists(Path.Combine(folder,"cancel.csv.partial")),"Cancelled export cleaned up");
-    Console.WriteLine($"1000 durable purchases: {sw.ElapsedMilliseconds}ms. Cold read: 4 SELECTs; unchanged reads: 0; page: 1 SELECT / <=100 rows; concurrent same-filter: 4 SELECTs total. No business writes during browsing. Network bytes: 0 by design.");
+    Console.WriteLine($"999 additional durable purchases: {sw.ElapsedMilliseconds}ms. Cold read: {reads} SELECTs; unchanged reads: 0; page: 1 SELECT / <=100 rows; concurrent same-filter: {concurrentReads} SELECTs total. No business writes during browsing. Network bytes: 0 by design.");
 }
 using(var reopened=new LedgerStore(dbfile)) Check(reopened.Query(new(),0,false).Totals.Count==1001,"Restart persistence");
 Check(LedgerStore.CsvCell("\t=1").StartsWith("\"'"),"CSV leading tab protected");

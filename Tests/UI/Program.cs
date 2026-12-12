@@ -52,6 +52,40 @@ unsafe class Program
             Check(Dummy.Commands.ContainsKey("/gilledger"),"Renamed command registered");
             Dummy.Commands["/gilledger"].Handler("/gilledger",""); Frame(); Frame();
             long reads=store.ReadStatements,writes=store.PurchaseWrites; int saves=Dummy.Saves;
+            if(args.Contains("--perf"))
+            {
+                var data=result with {
+                    Rows=Enumerable.Range(0,100).Select(i=>result.Rows[i%result.Rows.Count]).ToArray(),
+                    Buckets=Enumerable.Range(0,366).Select(i=>new Bucket(new DateTime(2024,1,1).AddDays(i).ToString("yyyy-MM-dd"),i*100,i*5)).ToArray()
+                };
+                Set("result",data);
+                foreach(var name in new[]{"DrawHistory","DrawChart"})
+                {
+                    var draw=type.GetMethod(name,BindingFlags.NonPublic|BindingFlags.Instance)!.CreateDelegate<Action>(plugin);
+                    void RenderFrame()
+                    {
+                        ImGui.NewFrame(); ImGui.SetNextWindowSize(new(1200,500)); ImGui.Begin(name);
+                        using(var font=Dummy.FontsHandle()) draw();
+                        ImGui.End(); ImGui.Render();
+                    }
+                    for(int i=0;i<60;i++) RenderFrame();
+                    double[] times=new double[9];
+                    long start=GC.GetAllocatedBytesForCurrentThread();
+                    for(int j=0;j<times.Length;j++)
+                    {
+                        long tick=System.Diagnostics.Stopwatch.GetTimestamp();
+                        for(int i=0;i<100;i++) RenderFrame();
+                        times[j]=System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds/100;
+                    }
+                    long allocated=GC.GetAllocatedBytesForCurrentThread()-start;
+                    Console.WriteLine($"{name}: {times.Order().ElementAt(4):F4} ms/frame, {allocated/900} B/frame, vertices={ImGui.GetDrawData().TotalVtxCount}");
+                    Renderer.Render(ImGui.GetDrawData(),textures,Path.Combine(output,name+".bmp"));
+                }
+                Check(store.ReadStatements==reads && store.PurchaseWrites==writes,"No rendering IO");
+                ImGui.DestroyContext();
+                foreach(var pin in Dummy.Pins) pin.Free();
+                return;
+            }
             foreach(string code in Loc.Codes)
             {
                 Dummy.Config.Language=code; Frame(); Frame();
@@ -82,6 +116,23 @@ unsafe class Program
             ImGui.End(); ImGui.Render();
             Renderer.Render(ImGui.GetDrawData(),textures,Path.Combine(output,"chart-qa.bmp"));
             Check(ImGui.GetDrawData().TotalVtxCount>100,"Graph draws");
+            void DrawTestTable(string method)
+            {
+                ImGui.NewFrame(); ImGui.SetNextWindowSize(new(1100,500)); ImGui.Begin("Table QA");
+                using(var pushed=Dummy.FontsHandle()) Invoke(method);
+                ImGui.End(); ImGui.Render();
+            }
+            Check(((long[])Get("plottedValues")!).SequenceEqual(allResult.Buckets.Select(b=>b.Total)),"Daily graph preserves gross values");
+            Set("metric",2); Set("cumulative",true); DrawTestTable("DrawChart");
+            Check(((long[])Get("plottedValues")!)[^1]==allResult.Totals.Tax,"Switching metric and cumulative mode invalidates plot");
+            Set("result",npcResult); DrawTestTable("DrawChart");
+            Check(((long[])Get("plottedValues")!).SequenceEqual(new long[]{0}),"Switching source invalidates chart data");
+            Set("result",npcResult with {Rows=[npcResult.Rows[0] with {ItemName="First\nSecond"}]});
+            DrawTestTable("DrawHistory");
+            Check(!(bool)Get("uniformRows")!,"Multi-line item names keep variable row heights");
+            Set("result",allResult); DrawTestTable("DrawHistory");
+            Check((bool)Get("uniformRows")!,"Normal history returns to clipped rendering");
+            Set("metric",0); Set("cumulative",false);
             Set("search","試験用"); Invoke("Apply");
             Check(((Filter)Get("filter")!).Search=="試験用","Filter applied");
             Set("from","2026-02-30"); Invoke("Apply"); Check((bool)Get("dateError")!,"Invalid calendar date rejected");
