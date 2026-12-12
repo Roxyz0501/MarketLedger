@@ -1,5 +1,13 @@
 # Publication state
 
+## 2026-12-12 — Gil Ledger 1.2.0.3 published
+
+- Public preview [v1.2.0.3](https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.3), source and tag `c9eb2095994f5f9911df1ab9541a5f35a181a568`. [ZIP](https://github.com/Roxyz0501/MarketLedger/releases/download/v1.2.0.3/MarketLedger-1.2.0.3.zip) 154,122 bytes, SHA-256 `2A2DEFC1BB6D7F8C76DE50D6607EDEC646749624DF5BDE357BE1A561CA2E9A5B`.
+- Verified public repo, PNG, downloaded ZIP, manifest, checksum and all three links on the pinned index, refs/heads/main and normal main after CDN refresh. Shared index commit `5e96dcedc8009bda9210ad2ccedce3cae0921f2d` changed only MarketLedger and preserved 18 other entries.
+- [Benchmarks and verification](https://github.com/Roxyz0501/MarketLedger/blob/v1.2.0.3/VALIDATION.md) on 60,000 synthetic purchases showed 600-day query time falling from 69.3487 to 53.2794 ms and recent sort from 2.2641 to 0.6596 ms. Next page went from 0.2592 to 0.3200 ms. Native history/graph CPU time per frame fell from 0.4875/0.2601 to 0.1388/0.0407 ms.
+- All 4,267 offline checks passed. Release rebuild had zero warnings and errors. UI test host still emits MSB3246. Live game hooks, actual in-game frame times and physical SSD writes remain unverified.
+- Shared templates, local Standard files and embedded common code matched starting hashes. Purchase confirmation, deduplication, database schema and durable writes unchanged. No live data or installed DLL was changed.
+
 ## 2026-11-23 — Gil Ledger 1.2.0.2 published
 
 - Release: https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.2
