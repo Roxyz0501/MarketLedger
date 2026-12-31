@@ -1,5 +1,12 @@
 # Publication state
 
+## 2027-01-01 — Gil Ledger 1.2.0.4 published
+
+- Public preview [v1.2.0.4](https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.4) at `de6d3cbaa657eb396eaa41206387ea4fedb7afd7`. [ZIP](https://github.com/Roxyz0501/MarketLedger/releases/download/v1.2.0.4/MarketLedger-1.2.0.4.zip) 158,914 bytes, SHA-256 `51847185809258BE4EE722EFD46402EF53F91DB0D46BEEA94CD50766B51DD594`.
+- Added the shared Commands tab after Settings with seven-language descriptions for `/gilledger` and `/marketledger`. Both open the same window without subcommands. The three shared files exactly match the templates. No external dependencies are defined, so Information stays hidden.
+- [Validation](https://github.com/Roxyz0501/MarketLedger/blob/v1.2.0.4/VALIDATION.md) covered 4,754 offline checks including selector changes, tab order, glyphs and 14 exact copy results using an isolated clipboard callback. The Release rebuild had zero warnings and errors. The UI test host still emits MSB3246. Live-game operation and OS clipboard integration remain unverified.
+- Verified public repository, PNG, downloaded ZIP and SHA256SUMS. The Japanese and English Punchline and Description matched the tagged source, ZIP and distribution entry. [Index commit](https://github.com/Roxyz0501/DalamudPluginRepo/commit/25b3467520686c3c4cc54d16d37daccf1a95970d) changed only MarketLedger and preserved 24 other entries. Verified the pinned and normal main URLs and all three download links after CDN refresh.
+
 ## 2026-12-12 — Gil Ledger 1.2.0.3 published
 
 - Public preview [v1.2.0.3](https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.3), source and tag `c9eb2095994f5f9911df1ab9541a5f35a181a568`. [ZIP](https://github.com/Roxyz0501/MarketLedger/releases/download/v1.2.0.3/MarketLedger-1.2.0.3.zip) 154,122 bytes, SHA-256 `2A2DEFC1BB6D7F8C76DE50D6607EDEC646749624DF5BDE357BE1A561CA2E9A5B`.
