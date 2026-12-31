@@ -1,3 +1,21 @@
+# Gil Ledger 1.2.0.4 command reference and installer listing — 2027-01-01 JST
+
+The .NET 10 Release rebuild against Dalamud API 15 finished with zero warnings and errors. The UI test host's wildcard DLL reference still produces MSB3246. Both the host and the package use the same MarketLedger.dll. All 4,754 offline checks passed across 887 core, 57 persistence, 6 CSV/recovery, 3,799 native UI and 5 lifecycle checks.
+
+## Commands and localization
+
+- Verified that ICommandManager registers exactly `/gilledger` and `/marketledger`. Both call Open and ignore the argument string. Both registrations are removed on disposal.
+- With native ImGui, Noto Sans CJK and mocked game services, used the language selector and inspected the rendered labels, text and glyphs in ja, en, de, fr, ko, zh-Hans and zh-Hant. Confirmed Spending history → Spending → History files → Settings → Commands → Language settings → Support. The dependency list is empty and the hidden Information tab made zero installed-plugin reads.
+- Each language displayed two rows with command, description and copy columns. Clicked both copy buttons in each language. All 14 clipboard strings matched the full slash commands. The test intercepted ImGui's clipboard callback in memory. The selected tab and language remained unchanged. Drawing the views made zero ledger queries or purchase writes.
+- Compared StandardPluginCommands.cs, StandardPluginTabs.cs and StandardPluginInfo.cs byte for byte with the workspace templates. Font construction includes GetFontText for all seven languages, including after a glyph cache reset.
+- The source manifest and Release output match for InternalName, Punchline and Description. The package check reads the project version and verifies the Japanese and English sections. Injecting a mismatch in either text field separately caused the check to reject the build.
+
+## Regression checks
+
+The 1,000-purchase fixture used 4 SELECTs on first display, 0 for unchanged requests, 1 for page navigation and 3 total for 20 concurrent matching queries. Eight idle settings cycles wrote 0 bytes. The 120-edit burst resulted in one save. CSV, recovery, migration, duplicate handling and shutdown checks passed. The lifecycle test now checks directly for a posted UI continuation while allowing up to 30 seconds for the flush. A slow durable write had exceeded the old 500 ms test limit. Production persistence code is unchanged.
+
+Live-game purchases, NPC hooks, the host installer display and OS clipboard integration have not been tested in a running game. Test data was isolated from player data.
+
 # Gil Ledger 1.2.0.3 performance checks — 2026-12-12 JST
 
 Measured against the 1.2.0.2 implementation on the same Windows host, .NET 10 Release, winsqlite3, local calendar. Tests used isolated synthetic data. There was no live game session. Wall times can vary with other processes.

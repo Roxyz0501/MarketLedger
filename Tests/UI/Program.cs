@@ -12,11 +12,17 @@ unsafe class Program
     static T Stub<T>() where T:class=>DispatchProxy.Create<T,Dummy>();
     static int checks;
     static void Check(bool value,string label) { checks++; if(!value) throw new Exception(label); }
+    // Keep both ImGui's text logging and copy buttons off the operating system clipboard.
+    static readonly List<string> clipboard=new();
+    [UnmanagedCallersOnly(CallConvs=[typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static void CaptureClipboard(void* userData,byte* text)=>clipboard.Add(Marshal.PtrToStringUTF8((nint)text)??"");
     static void Main(string[] args)
     {
         string output=Path.GetFullPath(args[0]); Directory.CreateDirectory(output); Dummy.Directory=Path.Combine(output,"data");
         ImGui.CreateContext(); var io=ImGui.GetIO(); io.DisplaySize=new(1440,900); io.DeltaTime=1f/60;
         io.ConfigInputTrickleEventQueue=false; io.IniFilename=null;
+        io.SetClipboardTextFn=(delegate* unmanaged[Cdecl]<void*,byte*,void>)&CaptureClipboard;
+        io.GetClipboardTextFn=null;
         if(args.Contains("--review"))
         {
             ReviewLifecycle();
@@ -49,8 +55,15 @@ unsafe class Program
             }
             void Frame() { ImGui.NewFrame(); Invoke("Draw"); ImGui.Render(); }
             void Click(float x,float y) { io.AddMousePosEvent(x,y); Frame(); io.AddMouseButtonEvent(0,true); Frame(); io.AddMouseButtonEvent(0,false); Frame(); Frame(); }
-            Check(Dummy.Commands.ContainsKey("/gilledger"),"Renamed command registered");
-            Dummy.Commands["/gilledger"].Handler("/gilledger",""); Frame(); Frame();
+            string[] commands=["/gilledger","/marketledger"];
+            Check(Dummy.Commands.Keys.ToHashSet().SetEquals(commands),"Both public commands registered");
+            foreach(string command in commands)
+            {
+                Set("open",false);
+                Dummy.Commands[command].Handler(command,"");
+                Check((bool)Get("open")!,command+" opens Gil Ledger");
+            }
+            Frame(); Frame();
             long reads=store.ReadStatements,writes=store.PurchaseWrites; int saves=Dummy.Saves;
             if(args.Contains("--perf"))
             {
@@ -86,6 +99,62 @@ unsafe class Program
                 foreach(var pin in Dummy.Pins) pin.Free();
                 return;
             }
+            var context=ImGui.GetCurrentContext();
+            ImGuiTabBar MainBar()=>context.TabBars.Buf[0];
+            void SelectTab(int index)
+            {
+                Frame(); // ImGui lays out translated tab names using the preceding frame's widths.
+                var bar=MainBar(); var tab=bar.Tabs[index];
+                Click(bar.BarRect.Min.X+tab.Offset+tab.Width/2,(bar.BarRect.Min.Y+bar.BarRect.Max.Y)/2);
+                Check(MainBar().VisibleTabId==tab.ID,$"Selected tab {index} got {MainBar().VisibleTabId} now bar at {MainBar().BarRect.Min}");
+            }
+            var commandTab=Get("commandsTab")!;
+            var commandFontText=commandTab.GetType().GetMethod("GetFontText")!.CreateDelegate<Func<string,string>>(commandTab);
+            string[] titles=["コマンド","Commands","Befehle","Commandes","명령어","命令","指令"];
+            string[] tabs=["History","Charts","HistoryFiles","Settings","PluginCommandReference","LanguageSettings","Support"];
+            Check(MainBar().Tabs.Size==tabs.Length,"Seven tabs and no hidden dependency tab");
+            for(int language=0;language<Loc.Codes.Length;language++)
+            {
+                string code=Loc.Codes[language];
+                if(code!=Dummy.Config.Language)
+                {
+                    SelectTab(5);
+                    var bar=MainBar();
+                    Click(bar.BarRect.Min.X+30,bar.BarRect.Max.Y+12);
+                    Check(context.OpenPopupStack.Size==1 && context.OpenPopupStack[0].Window!=null,"Language selector opened");
+                    var popup=context.OpenPopupStack[0].Window;
+                    float line=Dummy.Fonts[^4].FontSize+ImGui.GetStyle().ItemSpacing.Y;
+                    Click(popup->WorkRect.Min.X+30,popup->WorkRect.Min.Y+language*line+line/2);
+                }
+                Check(Dummy.Config.Language==code && Dummy.Commands[commands[0]].HelpMessage==Loc.Get(code,"CommandHelp"),"Language and help "+code);
+                SelectTab(4);
+                var active=MainBar();
+                for(int n=0;n<tabs.Length;n++)
+                {
+                    string name=Marshal.PtrToStringUTF8((nint)(active.TabsNames.Buf.Data+active.Tabs[n].NameOffset))!;
+                    string label=n==4?titles[language]:Loc.Get(code,tabs[n]);
+                    Check(name==label+"###"+tabs[n],$"Tab {n} {code} got {name}");
+                }
+                var font=Dummy.Fonts[Dummy.Fonts.Count-4+(code switch {"zh-Hant"=>1,"zh-Hans"=>2,"ko"=>3,_=>0})];
+                foreach(char ch in commandFontText(code).Distinct().Where(c=>!char.IsControl(c)))
+                    Check(font.FindGlyphNoFallback(ch)!=null,$"Commands {code} glyph U+{(int)ch:X4}");
+                clipboard.Clear();
+                ImGui.NewFrame(); ImGui.LogToClipboard(); Invoke("Draw"); ImGui.LogFinish(); ImGui.Render();
+                string log=clipboard.Single();
+                foreach(string text in new[]{commands[0],commands[1],Loc.Get(code,"CommandHelp"),Loc.Get(code,"LegacyCommandHelp")})
+                    Check(log.Contains(text),$"Rendered {code}: {text}");
+                Renderer.Render(ImGui.GetDrawData(),textures,Path.Combine(output,code+"-commands.bmp"));
+                var table=context.Tables.Buf.AsSpan().ToArray().Single(t=>t.LastFrameActive==context.FrameCount);
+                Check(table.ColumnsCount==3 && table.CurrentRow==2,"Command, description, copy. Two rows, no subcommands.");
+                clipboard.Clear();
+                float x=table.Columns.Data[2].WorkMinX+8;
+                Click(x,table.OuterRect.Min.Y+table.InstanceDataFirst.LastFirstRowHeight+8);
+                Click(x,table.RowPosY1+8);
+                Check(clipboard.SequenceEqual(commands),"Copy both full commands "+code);
+                Check(MainBar().VisibleTabId==active.Tabs[4].ID && Dummy.Config.Language==code,"Copy leaves current view unchanged");
+            }
+            SelectTab(0);
+            io.AddMousePosEvent(-1,-1);
             foreach(string code in Loc.Codes)
             {
                 Dummy.Config.Language=code; Frame(); Frame();
@@ -205,7 +274,8 @@ unsafe class Program
             barrier=(Task)Invoke("FlushWrites")!;
         }
         finally { SynchronizationContext.SetSynchronizationContext(previousContext); Monitor.Exit(dbGate); }
-        bool independent=barrier.Wait(500);
+        // Detect a posted continuation directly. A slow durable write can take over 500 ms.
+        bool independent=Task.WaitAny([barrier,uiContext.Posted.Task],TimeSpan.FromSeconds(30))==0;
         uiContext.Drain();
         Verify(barrier.Wait(5000) && independent,"Logout flush completes without a UI-context continuation");
         var export=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -227,7 +297,12 @@ unsafe class Program
     sealed class QueuedContext:SynchronizationContext
     {
         readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback,object? State)> queue=new();
-        public override void Post(SendOrPostCallback callback,object? state)=>queue.Enqueue((callback,state));
+        public readonly TaskCompletionSource Posted=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override void Post(SendOrPostCallback callback,object? state)
+        {
+            queue.Enqueue((callback,state));
+            Posted.TrySetResult();
+        }
         public void Drain() { while(queue.TryDequeue(out var item)) item.Callback(item.State); }
     }
 }

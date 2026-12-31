@@ -1,0 +1,2 @@
+# Keep the shared Dalamud tab sources byte-identical on Windows checkouts.
+MarketLedger/StandardPlugin*.cs text eol=lf

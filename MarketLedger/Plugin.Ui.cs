@@ -10,6 +10,14 @@ public sealed partial class Plugin
 {
     private static readonly PluginDependency[] Dependencies = [];
     private readonly StandardPluginInfo dependencyInfo = new(Dependencies);
+    private readonly StandardPluginCommands commandsTab = new(
+        new PluginCommand(MainCommand, CommandText("CommandHelp")),
+        new PluginCommand(LegacyCommand, CommandText("LegacyCommandHelp")));
+
+    private static InfoText CommandText(string key) => new(
+        Loc.Get("en",key), Loc.Get("ja",key), Loc.Get("de",key), Loc.Get("fr",key),
+        Loc.Get("ko",key), Loc.Get("zh-Hans",key), Loc.Get("zh-Hant",key));
+
     private Filter filter = new();
     private string selectedCharacter="",search="",world="",from="",until="",min="",max="";
     private int quality,sort,page,metric,source=-1;
@@ -100,7 +108,9 @@ public sealed partial class Plugin
                 DrawHistoryFiles();
                 StandardPluginTabs.DrawStandardTrailingTabs(T("Settings"),"Settings",DrawSettings,
                     T("LanguageSettings"),DrawLanguage,T("Support"),()=>StandardPluginTabs.DrawSupportContent(T("SupportHeading"),T("SupportText"),T("SupportRecipient"),T("OpenKoFi")),
-                    StandardPluginInfo.Title(config.Language!), Dependencies.Length == 0 ? null : () => dependencyInfo.Draw(pi, config.Language!));
+                    StandardPluginInfo.Title(config.Language!), Dependencies.Length == 0 ? null : () => dependencyInfo.Draw(pi, config.Language!),
+                    commandsLabel: StandardPluginCommands.Title(config.Language!),
+                    drawCommands: () => commandsTab.Draw(config.Language!));
                 ImGui.EndTabBar();
             }
         }

@@ -2,8 +2,8 @@
   "Author": "Roxyz0501", "Name": "Gil Ledger", "InternalName": "MarketLedger",
   "RepoUrl": "https://github.com/Roxyz0501/MarketLedger",
   "IconUrl": "https://raw.githubusercontent.com/Roxyz0501/MarketLedger/main/MarketLedger/images/icon.png",
-  "Punchline": "Track market and NPC purchases, gil spending, sellers and taxes.",
-  "Description": "Gil Ledger (formerly Market Ledger) records confirmed market and ordinary gil-shop purchases per character. Filter by source, character, dates, item, seller, quality and amount; chart spending and export CSV. Unclassified gil decreases and observed transfers are kept separately and excluded from purchase totals by default. Preserves Market Ledger history and settings. /gilledger (also /marketledger). Public preview: live-game acceptance remains unverified.",
+  "Punchline": "マーケット・NPCでの支出を記録 / Track gil spent at markets and NPC shops.",
+  "Description": "できること　マーケットや通常のNPCショップでギルを使った買い物をキャラクター別に記録し、税込・税抜の支出をグラフで確認できます。検索結果はCSVに出力できます。\n主な操作　「支出履歴」でキャラクターと支出種別を選び、「検索・適用」を押します。「支出グラフ」で「日別」か「月別」を選びます。\n主なコマンド　/gilledger で Gil Ledger を開きます。旧コマンド /marketledger でも同じ画面が開きます。\n\nFeatures — Track gil spent on market board and regular NPC shop purchases by character. Chart spending before and after tax and export filtered results to CSV.\nHow to use — In Spending history, choose a Character and Source, then select Search / apply. In Spending, select Daily or Monthly.\nCommands — /gilledger opens Gil Ledger. The original /marketledger command opens the same window.",
   "ApplicableVersion": "any", "DalamudApiLevel": 15,
   "Tags": ["market", "npc", "shop", "history", "gil", "retainer", "csv"]
 }

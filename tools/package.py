@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import json
+import xml.etree.ElementTree as ET
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
@@ -9,8 +10,19 @@ release = root / 'MarketLedger/bin/Release'
 artifacts = root / 'artifacts'
 artifacts.mkdir(exist_ok=True)
 manifest = json.loads((release / 'MarketLedger.json').read_text(encoding='utf-8-sig'))
-version = manifest['AssemblyVersion']
-assert version == '1.2.0.3' and manifest['Name'] == 'Gil Ledger'
+source = json.loads((root / 'MarketLedger/MarketLedger.json').read_text(encoding='utf-8-sig'))
+version = ET.parse(root / 'MarketLedger/MarketLedger.csproj').findtext('./PropertyGroup/Version')
+assert version and manifest['AssemblyVersion'] == version and manifest['Name'] == 'Gil Ledger'
+assert manifest['InternalName'] == source['InternalName'] == 'MarketLedger'
+for key in ('Punchline', 'Description'):
+    assert manifest[key] == source[key], f'Rebuild the release to refresh {key}'
+assert '\n' not in source['Punchline'] and ' / ' in source['Punchline']
+ja, en = source['Description'].split('\n\n')
+for section, headings in [(ja, ('できること', '主な操作', '主なコマンド')),
+                          (en, ('Features', 'How to use', 'Commands'))]:
+    lines = section.splitlines()
+    assert len(lines) == 3 and all(line.startswith(h) for line, h in zip(lines, headings))
+    assert all(command in lines[2] for command in ('/gilledger', '/marketledger'))
 assert manifest['Author'] == 'Roxyz0501' and manifest['DalamudApiLevel'] == 15
 assert manifest['RepoUrl'] == 'https://github.com/Roxyz0501/MarketLedger'
 assert manifest['IconUrl'].endswith('/MarketLedger/main/MarketLedger/images/icon.png')

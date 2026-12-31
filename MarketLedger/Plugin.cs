@@ -12,6 +12,8 @@ namespace MarketLedger;
 
 public sealed partial class Plugin : IDalamudPlugin
 {
+    private const string MainCommand="/gilledger";
+    private const string LegacyCommand="/marketledger";
     private readonly IDalamudPluginInterface pi;
     private readonly ICommandManager commands;
     private readonly CommandInfo commandInfo;
@@ -39,6 +41,7 @@ public sealed partial class Plugin : IDalamudPlugin
     private bool disposed;
     private IFontHandle[] fonts = [];
     private string fontCharacters = "";
+    private readonly char[] uiGlyphs;
     private readonly HashSet<char> glyphs = new();
     private readonly ConcurrentDictionary<uint,string> itemNames = new();
 
@@ -69,10 +72,12 @@ public sealed partial class Plugin : IDalamudPlugin
         filter = new Filter(CharacterId:actor?.Id ?? "",From:new DateTimeOffset(DateTime.Today.AddDays(-29)).ToUnixTimeSeconds());
         selectedCharacter=filter.CharacterId;
         from=DateTime.Today.AddDays(-29).ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        uiGlyphs=Loc.FontText.Concat(Loc.Codes.SelectMany(commandsTab.GetFontText))
+            .Concat(Enumerable.Range(32,224).Select(x=>(char)x)).Distinct().ToArray();
         UpdateFonts("");
         commandInfo=new CommandInfo((_,_)=>Open()) {HelpMessage=T("CommandHelp")};
-        commands.AddHandler("/marketledger",commandInfo);
-        commands.AddHandler("/gilledger",commandInfo);
+        commands.AddHandler(LegacyCommand,commandInfo);
+        commands.AddHandler(MainCommand,commandInfo);
         npcShop=new NpcShopObserver(interop,spending.Request,()=>config.Recording && !pauseRecordingRequested && !disposed?actor:null,log);
         inventory.InventoryChangedRaw+=OnInventory;
         framework.Update+=OnUpdate;
@@ -189,11 +194,10 @@ public sealed partial class Plugin : IDalamudPlugin
     }
     private void UpdateFonts(string text)
     {
-        glyphs.UnionWith(Loc.FontText);
-        glyphs.UnionWith(Enumerable.Range(32,224).Select(x=>(char)x));
+        if(glyphs.Count==0) glyphs.UnionWith(uiGlyphs);
         glyphs.UnionWith(text);
         // Bound the font cache; keep current visible text and all UI strings when it fills.
-        if(glyphs.Count>8192) { glyphs.Clear(); glyphs.UnionWith(Loc.FontText); glyphs.UnionWith(Enumerable.Range(32,224).Select(x=>(char)x)); glyphs.UnionWith(text); }
+        if(glyphs.Count>8192) { glyphs.Clear(); glyphs.UnionWith(uiGlyphs); glyphs.UnionWith(text); }
         string current=new(glyphs.Order().ToArray());
         if(current==fontCharacters) return;
         fontCharacters=current;
@@ -210,8 +214,8 @@ public sealed partial class Plugin : IDalamudPlugin
         npcShop.Dispose(); inventory.InventoryChangedRaw-=OnInventory;
         market.OfferingsReceived-=OnOfferings; market.PurchaseRequested-=OnRequested; market.ItemPurchased-=OnPurchased;
         framework.Update-=OnUpdate;
-        commands.RemoveHandler("/marketledger");
-        commands.RemoveHandler("/gilledger");
+        commands.RemoveHandler(LegacyCommand);
+        commands.RemoveHandler(MainCommand);
         pi.UiBuilder.Draw-=Draw; pi.UiBuilder.OpenMainUi-=Open; pi.UiBuilder.OpenConfigUi-=Open;
         shutdown.Cancel();
         DrainSpending(DateTimeOffset.UtcNow,true);

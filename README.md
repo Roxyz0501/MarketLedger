@@ -1,10 +1,12 @@
 # Gil Ledger
 
+1.2.0.4では、「設定」の右に「コマンド」を追加しました。各行の右端にあるコピー記号を押すと、先頭の `/` を含むコマンドをコピーできます。コピーだけでコマンドが実行されることはありません。Dalamudのプラグイン一覧でも、日本語と英語で使い方を確認できます。
+
 1.2.0.3では、支出履歴の期間検索、並べ替え、日別・月別の切り替えと一覧のスクロールを軽くしました。
 
 1.2.0.0の保存改善: 設定の60秒・変更時保存と正常3世代バックアップ、日付別取引ファイル、共通「履歴ファイル」タブを追加しました。既存SQLiteの全期間検索とAllagan Local互換性を維持します。方式・移行・reader契約は [PERSISTENCE_IMPLEMENTATION.md](PERSISTENCE_IMPLEMENTATION.md)、検証結果は [PERSISTENCE_VALIDATION.md](PERSISTENCE_VALIDATION.md) を参照してください。
 
-マーケット・NPC購入とギル減少をキャラクター別に記録する、Roxyz0501 の新規独立 Dalamud プラグインです。旧名 Market Ledger、`1.2.0.3`、API 15。**公開プレビュー版です。ゲーム内での実購入・NPCフック・所持金イベントは未確認です。**
+マーケット・NPC購入とギル減少をキャラクター別に記録する、Roxyz0501 の新規独立 Dalamud プラグインです。旧名 Market Ledger、`1.2.0.4`、API 15。**公開プレビュー版です。ゲーム内での実購入・NPCフック・所持金イベントは未確認です。**
 
 更新すると表示名が **Gil Ledger** になります。内部ID、保存先、GitHubリポジトリは互換性のため `MarketLedger` を維持し、従来の履歴・設定を引き継ぎます。旧DBは移行直前に `market-ledger.db.v1-backup-*` としてバックアップし、既存の購入を「マーケット」に分類します。移行後のDBを旧バージョンで開かないでください。
 
@@ -16,7 +18,7 @@ Dalamud設定（`/xlsettings`）の試験的機能から、カスタムプラグ
 
 保存後、`/xlplugins` で **Gil Ledger** を検索してインストールします。共通リポジトリをすでに登録している場合は、追加登録は不要です。Market Ledger利用者は同じプラグインの更新として適用できます。
 
-[リリース・ZIP](https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.3)
+[リリース・ZIP](https://github.com/Roxyz0501/MarketLedger/releases/tag/v1.2.0.4)
 
 ## 使い方
 
@@ -73,7 +75,7 @@ Dalamud設定（`/xlsettings`）の試験的機能から、カスタムプラグ
 - [Dalamud](https://github.com/goatcorp/Dalamud) — goatcorp、AGPL-3.0。公開の `IMarketBoard.OfferingsReceived` / `PurchaseRequested` / `ItemPurchased`、`IGameInventory.InventoryChangedRaw`、プレイヤー状態・フック・フォント・UI APIを利用します。Dalamud本体は同梱しません。
 - [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs) — aersと貢献者、MIT。ホストが提供する `ShopEventHandler.ExecuteBuy` の関数ポインター・ショップ状態・商品価格・数量の構造体APIを参照します。元の購入処理は引数を変えず1回呼び出し、購入を自動実行しません。ソースやDLLは同梱しません。
 - [購入要求API](https://dalamud.dev/api/Dalamud.Game.Network.Structures/Interfaces/IMarketBoardPurchaseHandler/) と [購入結果API](https://dalamud.dev/api/Dalamud.Game.Network.Structures/Interfaces/IMarketBoardPurchase/) の契約を参照しました。
-- 共有タブはRoxyz0501ワークスペースの `templates/Dalamud/StandardPluginTabs.cs` をそのまま使用します。表示順は購入履歴／支出グラフ／履歴ファイル／設定／言語設定／支援です。
+- タブは支出履歴／支出グラフ／履歴ファイル／設定／コマンド／言語設定／支援の順に並びます。「コマンド」には同じ画面を開く `/gilledger` と `/marketledger` が表示されます。どちらも引数は不要です。
 - [BaitBeacon](https://github.com/Roxyz0501/BaitBeacon) — Roxyz0501、Apache-2.0。作者共通の言語ラベル・フォントAPI使用方法を参考にしています。外部作者のコードはコピーしていません。
 - [CommandAtlas](https://github.com/Roxyz0501/CommandAtlas) — Roxyz0501。作者のテスト用ソフトウェアレンダラーを画面検証に再利用しています。配布物には入りません。
 - Windows内蔵 `winsqlite3.dll` を使用。購入データを扱うための追加プラグイン、外部サービス、同梱ネイティブDB DLLはありません。
